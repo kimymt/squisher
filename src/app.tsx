@@ -14,6 +14,7 @@ import {
   saveError,
   showInstallBanner,
   markShared,
+  type SharedEntry,
 } from "./store/signals";
 import { compressImage } from "./lib/compress";
 import { checkWebpEncoding, webpSupported } from "./lib/webp-support";
@@ -109,7 +110,10 @@ export const changeOutputFormat = async (
   const item = files.value.find((f) => f.id === id);
   if (format === "webp" && webpSupported.value !== true) return;
   if (!item || item.outputFormat === format) return;
-  updateFile(id, { outputFormat: format });
+  // Mark busy before the encode is queued. Otherwise the row stays
+  // "completed" with the previous blob while the format already changed,
+  // and the bottom save button could export that stale blob.
+  updateFile(id, { outputFormat: format, status: "processing", error: undefined });
   await compressOne(id);
 };
 
@@ -118,8 +122,12 @@ export const changePreset = async (next: Preset): Promise<void> => {
   preset.value = next;
   // Re-compress everything that already finished so the on-screen numbers
   // reflect the new quality. (compressOne reads preset.value at call time.)
-  const completed = files.value.filter((f) => f.status === "completed");
-  const ids = completed.map((f) => f.id);
+  const ids = files.value
+    .filter((f) => f.status === "completed")
+    .map((f) => f.id);
+  // Same as changeOutputFormat: leave the previous result on screen, but
+  // leave the row unsaveable until the new preset has actually been encoded.
+  for (const id of ids) updateFile(id, { status: "processing", error: undefined });
   await Promise.all(ids.map(compressOne));
 };
 
@@ -136,11 +144,15 @@ export const handleSave = async (): Promise<void> => {
   const items = saveableFiles.value;
   if (items.length === 0) return;
 
-  // Snapshot the ids being shared NOW. If files complete during the share
-  // dialog, saveableFiles will grow — but we only mark the original set as
-  // shared. Without this snapshot, share resolve would race with compression
-  // completion and double-count new files as "saved" without ever sharing them.
-  const sharedIdSnapshot = items.map((item) => item.id);
+  // Snapshot the ids and compression settings being shared NOW. If files
+  // complete during the share dialog, saveableFiles will grow — we only
+  // record the original set with the exact preset + outputFormat that
+  // produced outFiles.
+  const sharedSnapshot: SharedEntry[] = items.map((item) => ({
+    id: item.id,
+    preset: preset.value,
+    outputFormat: item.outputFormat,
+  }));
 
   const outFiles = items.map(
     (item) =>
@@ -152,13 +164,13 @@ export const handleSave = async (): Promise<void> => {
   // No Web Share API (desktop browsers): direct download is reliable here.
   if (!isShareSupported()) {
     await downloadFiles(outFiles);
-    markShared(sharedIdSnapshot);
+    markShared(sharedSnapshot);
     return;
   }
 
   const result = await shareFiles(outFiles);
   if (result.outcome === "shared") {
-    markShared(sharedIdSnapshot);
+    markShared(sharedSnapshot);
     return;
   }
   if (result.outcome === "cancelled") {
@@ -176,7 +188,7 @@ export const handleSave = async (): Promise<void> => {
       ? "この端末では共有できませんでした。ダウンロードを試みます。"
       : `共有に失敗しました（${result.error ?? "不明なエラー"}）。ダウンロードを試みます。`;
   await downloadFiles(outFiles);
-  markShared(sharedIdSnapshot);
+  markShared(sharedSnapshot);
 };
 
 export const App = () => (
