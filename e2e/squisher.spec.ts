@@ -224,6 +224,67 @@ test('streaming share — incremental save: add file after first save, second sa
   expect(consoleErrors).toEqual([]);
 });
 
+test('re-export — badge follows the saved settings, and clear returns to the initial screen', async ({ page, consoleErrors }) => {
+  await page.goto('/');
+  await uploadAndSettle(page, JPG);
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /写真に保存/ }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('sample-squished.jpg');
+  await expect(page.locator('.badge-shared')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'クリア' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '全て保存済み' })).toBeDisabled();
+
+  await page.getByRole('radio', { name: '強力圧縮' }).click();
+  await expect(page.locator('.file-row.completed')).toHaveCount(1);
+  await expect(page.locator('.badge-shared')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'クリア' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '写真に保存(1)' })).toBeEnabled();
+
+  await page.getByRole('radio', { name: '標準' }).click();
+  await expect(page.locator('.badge-shared')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '全て保存済み' })).toBeDisabled();
+
+  // Restoring the saved combination must not export the row again.
+  let downloadedAgain = false;
+  page.once('download', () => {
+    downloadedAgain = true;
+  });
+  await page.getByRole('button', { name: '全て保存済み' }).click({ force: true });
+  await page.waitForTimeout(400);
+  expect(downloadedAgain).toBe(false);
+
+  const row = page.locator('.file-row');
+  await row.getByRole('radio', { name: 'WebP' }).click();
+  await expect(page.locator('.file-row.completed')).toHaveCount(1);
+  await expect(page.locator('.badge-shared')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '写真に保存(1)' })).toBeEnabled();
+
+  await row.getByRole('radio', { name: 'JPEG' }).click();
+  await expect(page.locator('.badge-shared')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '全て保存済み' })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'クリア' }).click();
+  const dialog = page.getByRole('dialog', { name: '一覧をクリアしますか？' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.file-row')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'クリア' }).click();
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.file-row')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'クリア' }).click();
+  await dialog.getByRole('button', { name: 'クリア' }).click();
+  await expect(page.locator('.empty-card')).toBeVisible();
+  await expect(page.locator('.file-row')).toHaveCount(0);
+  expect(consoleErrors).toEqual([]);
+});
+
 test('install banner appears after the first compression (iPhone UA) and dismissal persists', async ({ page, consoleErrors }) => {
   await page.goto('/');
   await expect(page.locator('.install-banner')).toHaveCount(0);

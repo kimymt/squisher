@@ -110,7 +110,10 @@ export const changeOutputFormat = async (
   const item = files.value.find((f) => f.id === id);
   if (format === "webp" && webpSupported.value !== true) return;
   if (!item || item.outputFormat === format) return;
-  updateFile(id, { outputFormat: format, status: "pending", result: undefined, error: undefined });
+  // Mark busy before the encode is queued. Otherwise the row stays
+  // "completed" with the previous blob while the format already changed,
+  // and the bottom save button could export that stale blob.
+  updateFile(id, { outputFormat: format, status: "processing", error: undefined });
   await compressOne(id);
 };
 
@@ -122,14 +125,9 @@ export const changePreset = async (next: Preset): Promise<void> => {
   const ids = files.value
     .filter((f) => f.status === "completed")
     .map((f) => f.id);
-  if (ids.length > 0) {
-    const queued = new Set(ids);
-    files.value = files.value.map((f) =>
-      queued.has(f.id)
-        ? { ...f, status: "pending", result: undefined, error: undefined }
-        : f
-    );
-  }
+  // Same as changeOutputFormat: leave the previous result on screen, but
+  // leave the row unsaveable until the new preset has actually been encoded.
+  for (const id of ids) updateFile(id, { status: "processing", error: undefined });
   await Promise.all(ids.map(compressOne));
 };
 

@@ -644,7 +644,6 @@
    relies on UA `display: none`. */
 .confirm-dialog {
   margin: auto;
-  width: min(270px, calc(100vw - var(--space-2xl)));
   padding: 0;
   border: none;
   border-radius: var(--radius-xl);
@@ -655,7 +654,13 @@
   animation: fade-in 0.2s ease-out;
 }
 
-.confirm-dialog:modal {
+/* `dialog:modal` in the UA sheet sets width: fit-content and a max-width.
+   Match that specificity so the alert stays the designed 270px. */
+dialog.confirm-dialog:modal {
+  width: min(270px, calc(100vw - var(--space-2xl)));
+  max-width: calc(100vw - var(--space-2xl));
+  height: fit-content;
+  margin: auto;
   overscroll-behavior: contain;
 }
 

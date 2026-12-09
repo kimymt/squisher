@@ -26,7 +26,8 @@ npm run e2e        # 本番ビルド後にE2E（dev server を自動起動 or �
 
 主なテスト:
 - `test/output-format.test.ts` — `detectOutputFormat` / `mimeFor` / `extFor`
-- `test/signals.test.ts` — `totalCompressedSize` / `saveableFiles` / `canSave`（`skipLarger × larger` の分岐）、`totalOriginalSize`、`addFiles`（saveError クリア）/ `updateFile` / `nextId`
+- `test/signals.test.ts` — `totalCompressedSize` / `saveableFiles` / `canSave`（`skipLarger × larger` の分岐）、`totalOriginalSize`、`addFiles`（saveError クリア）/ `updateFile` / `nextId`、`sharedSettings`（設定一致で保存済、プリセット／出力形式の変更と復帰、`clearFiles`）
+- `test/re-export.test.tsx` — 保存→設定変更→バッジ消去と再保存、設定を戻すとバッジは戻るが下の保存は再書き出ししない、両方変更、変更後の再保存で記録を更新、クリアのキャンセルと確定
 - `test/install.test.ts` — `shouldOfferInstall`（非iOS / iOS / standalone / dismiss）、`dismissInstallBanner`（storage 失敗時）
 - `test/share.test.ts` — `isShareSupported`、`shareFiles`（unsupported / canShare false / shared(files only) / AbortError→cancelled / その他→failed）、`downloadFile`
 - `test/presets.test.ts` — プリセットの順序・各値の不変条件

@@ -181,11 +181,13 @@ describe('<SaveBar> clear confirmation dialog', () => {
     fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(cancelBtn);
 
-    // If focus is somehow on the dialog container itself, Tab / Shift+Tab still lands inside.
-    dialog.focus();
+    // If focus sits on a non-button inside the dialog, Tab / Shift+Tab still land on a button.
+    const title = within(dialog).getByRole('heading', { name: '一覧をクリアしますか？' });
+    title.tabIndex = -1;
+    title.focus();
     fireEvent.keyDown(dialog, { key: 'Tab' });
     expect(document.activeElement).toBe(cancelBtn);
-    dialog.focus();
+    title.focus();
     fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(confirmBtn);
 

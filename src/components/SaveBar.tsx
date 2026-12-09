@@ -57,9 +57,10 @@ export const SaveBar = () => {
   };
 
   const confirmClear = (): void => {
-    const dialog = dialogRef.current;
+    // Close the modal before dropping the rows. Removing an open <dialog>
+    // can leave the rest of the page inert.
+    dialogRef.current?.close();
     clearFiles();
-    if (dialog?.open) dialog.close();
   };
 
   const handleDialogClose = (): void => {
@@ -137,9 +138,9 @@ export const SaveBar = () => {
           onKeyDown={handleDialogKeyDown}
         >
           <div class="confirm-body">
-            <h2 id="clear-confirm-title" class="confirm-title">
+            <h1 id="clear-confirm-title" class="confirm-title">
               一覧をクリアしますか？
-            </h2>
+            </h1>
             <p id="clear-confirm-desc" class="confirm-message">
               一覧の画像と圧縮結果を消して、最初の画面に戻ります。
             </p>
