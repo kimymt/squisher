@@ -1,6 +1,15 @@
 import { signal, computed } from "@preact/signals";
-import type { FileItem } from "../lib/types";
+import type { FileItem, OutputFormat } from "../lib/types";
 import type { Preset } from "../lib/presets";
+
+export interface SharedRecord {
+  preset: Preset;
+  outputFormat: OutputFormat;
+}
+
+export interface SharedEntry extends SharedRecord {
+  id: string;
+}
 
 export const files = signal<FileItem[]>([]);
 export const preset = signal<Preset>("standard");
@@ -11,14 +20,30 @@ export const saveError = signal<string | null>(null);
 export const showInstallBanner = signal<boolean>(false);
 
 /**
- * Set of file ids that have already been shared via Web Share / download.
+ * Per-file compression settings (`preset` + `outputFormat`) recorded at the
+ * last successful save via Web Share / download.
  *
- * IMPORTANT: 必ず `markShared()` 経由で更新する。直接 `sharedIds.value.add(id)`
+ * IMPORTANT: 必ず `markShared()` 経由で更新する。直接 `sharedSettings.value.set(...)`
  * を呼ぶと @preact/signals が変更を検知できず(Object.is で reference 等価)、
- * `saveableFiles` の computed が再計算されない silent bug になる。
- * 必ず `new Set([...sharedIds.value, ...newIds])` で再代入すること。
+ * `saveableFiles` / `allShared` の computed が再計算されない silent bug になる。
  */
-export const sharedIds = signal<Set<string>>(new Set());
+export const sharedSettings = signal<Map<string, SharedRecord>>(new Map());
+
+/**
+ * Whether `item` is currently in its saved state: compression finished and
+ * both the active quality preset and the row's output format match the
+ * combination recorded when the row was last saved.
+ */
+export const isFileShared = (item: FileItem): boolean => {
+  const saved = sharedSettings.value.get(item.id);
+  const currentPreset = preset.value;
+  return (
+    item.status === "completed" &&
+    saved !== undefined &&
+    saved.preset === currentPreset &&
+    saved.outputFormat === item.outputFormat
+  );
+};
 
 export const totalOriginalSize = computed(() =>
   files.value.reduce((sum, f) => sum + f.file.size, 0)
@@ -38,7 +63,7 @@ export const saveableFiles = computed(() =>
       f.status === "completed" &&
       f.result &&
       !(skipLarger.value && f.result.larger) &&
-      !sharedIds.value.has(f.id)
+      !isFileShared(f)
   )
 );
 
@@ -51,16 +76,15 @@ export const processingCount = computed(
       .length
 );
 
-/** Whether every saveable file has already been shared (= "全て保存済み" state). */
+/** Whether every saveable file is currently saved (= "全て保存済み" state). */
 export const allShared = computed(
   () =>
-    sharedIds.value.size > 0 &&
-    files.value.length > 0 &&
+    files.value.some(isFileShared) &&
     files.value.every(
       (f) =>
-        sharedIds.value.has(f.id) ||
+        isFileShared(f) ||
         f.status === "error" ||
-        (skipLarger.value && f.result?.larger === true)
+        (skipLarger.value && f.status === "completed" && f.result?.larger === true)
     )
 );
 
@@ -93,24 +117,28 @@ export const addFiles = (newFiles: FileItem[]): void => {
  * Drop every row and release per-row resources (thumbnail object URLs,
  * and with them the retained result blobs once rows are gone).
  *
- * 将来の「クリア」ボタン(TODOS.md P3)は必ずこれを呼ぶこと —
- * `files.value = []` で直接空にすると thumbUrl が revoke されず、
- * blob がセッション終了まで滞留する。
+ * 「クリア」ボタンは必ずこれを呼ぶこと — `files.value = []` で直接空にすると
+ * thumbUrl が revoke されず、blob がセッション終了まで滞留する。
  */
 export const clearFiles = (): void => {
   for (const f of files.value) revokeThumb(f.thumbUrl);
   files.value = [];
-  sharedIds.value = new Set();
+  sharedSettings.value = new Map();
   saveError.value = null;
 };
 
 /**
- * Mark a set of file ids as shared (saved to Photos / downloaded).
+ * Record the compression settings (`preset` + `outputFormat`) for files that
+ * were just saved to Photos / downloaded.
  *
- * 必ずこの helper を使って sharedIds を更新する。直接 `.add()` を使うと
+ * 必ずこの helper を使って sharedSettings を更新する。直接 `.set()` を使うと
  * computed (`saveableFiles`, `canSave`, `allShared`) が再計算されない。
  */
-export const markShared = (ids: string[]): void => {
-  if (ids.length === 0) return;
-  sharedIds.value = new Set([...sharedIds.value, ...ids]);
+export const markShared = (entries: SharedEntry[]): void => {
+  if (entries.length === 0) return;
+  const next = new Map(sharedSettings.value);
+  for (const { id, preset: savedPreset, outputFormat } of entries) {
+    next.set(id, { preset: savedPreset, outputFormat });
+  }
+  sharedSettings.value = next;
 };

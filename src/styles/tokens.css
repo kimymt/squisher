@@ -13,6 +13,7 @@
   --shadow-elevated: 0 4px 16px rgba(0, 0, 0, 0.06);
   --segmented-bg: rgba(120, 120, 128, 0.12);
   --segmented-selected: #FFFFFF;
+  --scrim: rgba(0, 0, 0, 0.4);
 
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
@@ -66,5 +67,6 @@
     --shadow-elevated: 0 4px 16px rgba(0, 0, 0, 0.5);
     --segmented-bg: rgba(120, 120, 128, 0.32);
     --segmented-selected: #636366;
+    --scrim: rgba(0, 0, 0, 0.6);
   }
 }

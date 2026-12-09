@@ -7,7 +7,7 @@ vi.mock('../src/app', () => ({
 }));
 
 import { FileRow } from '../src/components/FileRow';
-import { sharedIds, markShared } from '../src/store/signals';
+import { preset, sharedSettings, markShared } from '../src/store/signals';
 import type { FileItem, CompressResult } from '../src/lib/types';
 
 const result = (out: number, larger = false): CompressResult => ({
@@ -28,7 +28,8 @@ const item = (over: Partial<FileItem> = {}): FileItem => ({
 
 beforeEach(() => {
   changeOutputFormat.mockClear();
-  sharedIds.value = new Set();
+  preset.value = 'standard';
+  sharedSettings.value = new Map();
 });
 afterEach(cleanup);
 
@@ -37,8 +38,8 @@ describe('<FileRow>', () => {
     const { container } = render(<FileRow item={item()} />);
     expect(screen.getByText('IMG_1234.jpg')).toBeInTheDocument();
     const sizes = container.querySelector('.file-sizes')?.textContent ?? '';
-    expect(sizes).toContain('97.7 KB'); // 100000 bytes
-    expect(sizes).toContain('39.1 KB'); // 40000 bytes
+    expect(sizes).toContain('97.7 KB');
+    expect(sizes).toContain('39.1 KB');
     expect(screen.getByText('-60%')).toBeInTheDocument();
     expect(screen.getByText('-60%')).not.toHaveClass('warning');
   });
@@ -95,12 +96,27 @@ describe('<FileRow>', () => {
     expect(container.querySelector('.badge-shared')).toBeNull();
   });
 
-  it('renders the 保存済 badge with role="status" + aria-label when the file id is in sharedIds', () => {
-    markShared(['f1']);
-    render(<FileRow item={item()} />);
+  it('renders the 保存済 badge when preset + outputFormat match the saved combination, hides on change, and restores on revert', () => {
+    markShared([{ id: 'f1', preset: 'standard', outputFormat: 'jpeg' }]);
+    const { container, rerender } = render(<FileRow item={item()} />);
     const badge = screen.getByRole('status', { name: '保存済' });
-    expect(badge).toBeInTheDocument();
     expect(badge).toHaveClass('badge-shared');
     expect(badge).toHaveTextContent('保存済');
+
+    // Changing preset hides the badge; reverting restores it.
+    preset.value = 'max';
+    rerender(<FileRow item={item()} />);
+    expect(container.querySelector('.badge-shared')).toBeNull();
+
+    preset.value = 'standard';
+    rerender(<FileRow item={item()} />);
+    expect(screen.getByRole('status', { name: '保存済' })).toBeInTheDocument();
+
+    // Changing per-row format hides the badge; reverting restores it.
+    rerender(<FileRow item={item({ outputFormat: 'webp' })} />);
+    expect(container.querySelector('.badge-shared')).toBeNull();
+
+    rerender(<FileRow item={item({ outputFormat: 'jpeg' })} />);
+    expect(screen.getByRole('status', { name: '保存済' })).toBeInTheDocument();
   });
 });

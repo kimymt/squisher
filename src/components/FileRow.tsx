@@ -1,6 +1,6 @@
 import type { FileItem, OutputFormat } from "../lib/types";
 import { changeOutputFormat } from "../app";
-import { sharedIds } from "../store/signals";
+import { isFileShared } from "../store/signals";
 import { formatBytes } from "../lib/format";
 import { webpSupported } from "../lib/webp-support";
 import { Spinner } from "./Spinner";
@@ -20,7 +20,7 @@ export const FileRow = ({ item }: Props) => {
   const completed = item.status === "completed";
   const errored = item.status === "error";
   const busy = item.status === "pending" || item.status === "processing";
-  const shared = sharedIds.value.has(item.id);
+  const shared = isFileShared(item);
   const reduction = item.result
     ? Math.round((1 - item.result.blob.size / item.file.size) * 100)
     : null;
