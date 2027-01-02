@@ -1,11 +1,14 @@
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseHeaders, type HeaderRules } from '../tools/pages-headers';
 
-let server: Server;
-let origin: string;
-test.beforeAll(async () => {
+interface Release { assets: Map<string, Buffer>; headers: HeaderRules }
+
+const loadRelease = (root: string): Release => {
   const assets = new Map<string, Buffer>();
   const collect = (dir: string, prefix = '') => {
     for (const entry of readdirSync(dir, {withFileTypes:true})) {
@@ -14,18 +17,37 @@ test.beforeAll(async () => {
       else assets.set(url, readFileSync(join(dir, entry.name)));
     }
   };
-  collect('dist');
-  const headers = Object.fromEntries(readFileSync('dist/_headers','utf8').split('\n')
-    .filter(line => line.startsWith('  ')).map(line => {
-      const index = line.indexOf(':');
-      return [line.slice(0,index).trim(),line.slice(index+1).trim()];
-    }));
+  collect(root);
+  return {assets, headers: parseHeaders(readFileSync(join(root, '_headers'), 'utf8'))};
+};
+
+// Builds the current source with a different _headers, outside the working tree.
+const buildWithHeaders = (edit: (headers: string) => string): Release => {
+  const dir = mkdtempSync(join(tmpdir(), 'squisher-release-'));
+  try {
+    for (const name of ['index.html', 'package.json', 'tsconfig.json', 'vite.config.ts', 'public', 'src', 'tools'])
+      cpSync(name, join(dir, name), {recursive:true});
+    symlinkSync(resolve('node_modules'), join(dir, 'node_modules'), 'dir');
+    const file = join(dir, 'public/_headers');
+    writeFileSync(file, edit(readFileSync(file, 'utf8')));
+    execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], {cwd: dir, stdio: 'pipe'});
+    return loadRelease(join(dir, 'dist'));
+  } finally { rmSync(dir, {recursive:true, force:true}); }
+};
+
+let server: Server;
+let origin: string;
+let release: Release;
+test.beforeEach(() => { release = loadRelease('dist'); });
+test.beforeAll(async () => {
   server = createServer((request,response) => {
     const path = new URL(request.url!, 'http://localhost').pathname;
+    // Cloudflare Pages redirects /index.html, the URL the service worker caches, to /.
+    if (path === '/index.html') { response.writeHead(308, {Location:'/'}).end(); return; }
     const file = path === '/' ? '/index.html' : path;
-    const body = assets.get(file);
+    const body = release.assets.get(file);
     const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.html') ? 'text/html' : file.endsWith('.webmanifest') ? 'application/manifest+json' : file.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
-    response.writeHead(body ? 200 : 404, {...headers,'Content-Type':type});
+    response.writeHead(body ? 200 : 404, {...release.headers['/*'], ...release.headers[path], 'Content-Type':type});
     response.end(body);
   });
   await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -67,4 +89,25 @@ test('oversized pixel count is rejected before browser decode', async ({page}) =
   await page.locator('input[type=file]').first().setInputFiles({name:'large.png',mimeType:'image/png',buffer:header});
   await expect(page.locator('.file-error')).toContainText('5000万');
   expect(await page.evaluate(() => (window as unknown as {decodes:number}).decodes)).toBe(0);
+});
+
+test('a headers-only release reaches a client that already has the service worker', async ({page}) => {
+  const next = buildWithHeaders(headers => headers.replace("frame-ancestors 'none'", "frame-ancestors 'none'; frame-src 'none'"));
+  expect(next.assets.get('/index.html')).toEqual(release.assets.get('/index.html'));
+  const relaunch = async () => {
+    const response = (await page.reload())!;
+    return {fromServiceWorker: response.fromServiceWorker(), csp: response.headers()['content-security-policy']};
+  };
+  await page.goto(origin);
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  expect(await relaunch()).toEqual({fromServiceWorker: true, csp: release.headers['/*']['Content-Security-Policy']});
+
+  release = next;
+  // Wait for the new worker to take over before relaunching: a reload during the switch can be aborted.
+  const controller = await page.evaluateHandle(() => navigator.serviceWorker.controller);
+  await expect.poll(() => page.evaluate(async previous => {
+    await (await navigator.serviceWorker.ready).update();
+    return navigator.serviceWorker.controller !== previous;
+  }, controller), {timeout: 15_000}).toBe(true);
+  expect(await relaunch()).toEqual({fromServiceWorker: true, csp: next.headers['/*']['Content-Security-Policy']});
 });

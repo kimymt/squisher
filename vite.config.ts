@@ -5,15 +5,15 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { refreshShellOnHeaderChange } from './tools/pages-headers.ts';
+
+const root = dirname(fileURLToPath(import.meta.url));
 
 // Build-time injection of the package version so AppCredits can render
 // it without a runtime import of package.json.
-const pkg = JSON.parse(
-  readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), 'package.json'),
-    'utf-8'
-  )
-) as { version: string };
+const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf-8')) as {
+  version: string;
+};
 
 export default defineConfig({
   define: {
@@ -49,6 +49,11 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
+        // The cached index.html keeps the headers it was served with, so a
+        // change to _headers alone has to refresh it too.
+        manifestTransforms: [
+          refreshShellOnHeaderChange(readFileSync(resolve(root, 'public/_headers'), 'utf-8')),
+        ],
       },
       devOptions: {
         enabled: false,
