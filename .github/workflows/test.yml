@@ -18,7 +18,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm audit --audit-level=low
+      # 配信される依存だけを検査する。全依存(ビルド用を含む)は audit.yml が週次で検査する
+      - run: npm audit --omit=dev --audit-level=low
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e

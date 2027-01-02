@@ -46,4 +46,4 @@ npm run e2e        # 本番ビルド後にE2E（dev server を自動起動 or �
 - テストにシークレット・API キーを import しない。
 - `expect(x).toBeDefined()` で済ませない。コードが**何をするか**をアサートする。
 
-セキュリティ回帰: `test/image-input.test.ts` はデコード前の制限、`e2e/security.spec.ts` は本番ビルドのCSP・オフライン起動・巨大画像の拒否を確認します。`npm audit --audit-level=low` は開発依存を含めてCIで実行します。
+セキュリティ回帰: `test/image-input.test.ts` はデコード前の制限、`e2e/security.spec.ts` は本番ビルドのCSP・オフライン起動・巨大画像の拒否を確認します。push / PR のCI(`test.yml`)は、配信される依存だけを `npm audit --omit=dev --audit-level=low` で検査します。開発依存を含む全依存は、週次の `audit.yml` が `main` で検査します(Actions 画面から手動実行もできます)。
