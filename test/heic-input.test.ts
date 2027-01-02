@@ -122,12 +122,13 @@ describe('bounded HEIC admission', () => {
 });
 
 // Synthetic container only; no device photo, metadata or encoded image content.
+const join = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap(p => [...p]));
+const u = (n: number, bytes = 4) => new Uint8Array(Array.from({ length: bytes }, (_, i) => Math.floor(n / 256 ** (bytes - i - 1)) & 255));
+const str = (s: string) => new TextEncoder().encode(s);
+const box = (type: string, ...data: Uint8Array[]) => { const b = join(...data); return join(u(b.length + 8), str(type), b); };
+const full = u(0);
+
 function toneMapFile(options: { target?: number; width?: number; primary?: number; external?: number; visibleUri?: boolean } = {}) {
-  const join = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap(p => [...p]));
-  const u = (n: number, bytes = 4) => new Uint8Array(Array.from({ length: bytes }, (_, i) => Math.floor(n / 256 ** (bytes - i - 1)) & 255));
-  const str = (s: string) => new TextEncoder().encode(s);
-  const box = (type: string, ...data: Uint8Array[]) => { const b = join(...data); return join(u(b.length + 8), str(type), b); };
-  const full = u(0);
   const original = fixture(), hvcc = locate(original, 'hvcC')[0];
   const codec = original.slice(hvcc - 4, hvcc - 4 + new DataView(original.buffer).getUint32(hvcc - 4));
   const info = (id: number, type: string, hidden = false) => box('infe', u(0x02000000 + Number(hidden)), u(id, 2), u(0, 2), str(type), str('\0'), ...(type === 'uri ' ? [str('urn:test:metadata\0')] : []));
@@ -162,5 +163,43 @@ describe('non-primary tone map admission', () => {
   it('rejects external data and non-hidden URI items', async () => {
     await expect(readHeicDimensions(toneMapFile({ external: 1 }))).rejects.toThrow();
     await expect(readHeicDimensions(toneMapFile({ visibleUri: true }))).rejects.toThrow();
+  });
+});
+
+// Coded images that all refer to the same codec configuration, which repeats
+// one SPS as often as the caller wants.
+function sharedCodecFile(items: number, spsCount: number) {
+  const original = fixture(), at = locate(original, 'hvcC')[0] + 4;
+  const sps = original.findIndex((v, i) => i > at && v === 0x42 && original[i + 1] === 1);
+  const nal = original.slice(sps - 2, sps + original[sps - 2] * 256 + original[sps - 1]);
+  const codec = box('hvcC', original.slice(at, at + 22), new Uint8Array([1, 33]), u(spsCount, 2), ...Array(spsCount).fill(nal));
+  const each = (make: (id: number) => Uint8Array) => Array.from({ length: items }, (_, i) => make(i + 1));
+  return file(join(
+    box('ftyp', str('heic'), u(0), str('mif1')),
+    box('meta', full,
+      box('hdlr', full, u(0), str('pict')),
+      box('pitm', full, u(1, 2)),
+      box('iinf', full, u(items, 2), ...each(id => box('infe', u(0x02000000), u(id, 2), u(0, 2), str('hvc1\0')))),
+      box('iprp', box('ipco', box('ispe', full, u(512), u(512)), codec),
+        box('ipma', full, u(items), ...each(id => join(u(id, 2), new Uint8Array([2, 1, 2]))))),
+      box('idat', new Uint8Array(1)),
+      box('iloc', u(0x01000000), new Uint8Array([0x44, 0]), u(items, 2),
+        ...each(id => join(u(id, 2), u(1, 2), u(0, 2), u(1, 2), u(0), u(1)))),
+    ),
+  ));
+}
+
+describe('codec configuration shared by many items', () => {
+  it('does not parse it again for every item', async () => {
+    const reads = async (items: number, spsCount: number) => {
+      const input = sharedCodecFile(items, spsCount), read = vi.spyOn(Uint8Array.prototype, 'subarray');
+      try {
+        await expect(readHeicDimensions(input)).resolves.toEqual({ width: 512, height: 512 });
+        return read.mock.calls.length;
+      } finally { read.mockRestore(); }
+    };
+    const costPerItem = async (spsCount: number) => (await reads(40, spsCount) - await reads(20, spsCount)) / 20;
+    // The size of the shared configuration must not multiply with the item count.
+    expect(await costPerItem(32)).toBe(await costPerItem(1));
   });
 });

@@ -185,6 +185,9 @@ export async function readHeicDimensions(file: File): Promise<HeicDimensions> {
   }
   ipma.done();
   const dimensions = new Map<number, HeicDimensions>(), rotations = new Map<number, number>();
+  // Up to MAX_ITEMS items can share one hvcC of almost MAX_META bytes. Parsing it
+  // again for every item would freeze the page for seconds on a crafted file.
+  const codecs = new Map<Uint8Array, HeicDimensions>();
   for (const [id, type] of items) {
     if (!['hvc1', 'grid', 'tmap'].includes(type)) continue;
     const attached = (associations.get(id) ?? []).map(i => properties[i - 1]);
@@ -198,7 +201,9 @@ export async function readHeicDimensions(file: File): Promise<HeicDimensions> {
     const mirrors = attached.filter(p => p.type === 'imir'); ensure(mirrors.length <= 1);
     if (mirrors.length) { const r = new Reader(mirrors[0].data); ensure(r.uint(1) < 2); r.done(); }
     if (type === 'hvc1') {
-      const hvcc = one(attached, 'hvcC'); ensure(same(dims, codecDimensions(hvcc.take(hvcc.left))));
+      const hvcc = one(attached, 'hvcC').b;
+      if (!codecs.has(hvcc)) codecs.set(hvcc, codecDimensions(hvcc));
+      ensure(same(dims, codecs.get(hvcc)!));
     }
   }
   const refs = new Map<number, number[]>();

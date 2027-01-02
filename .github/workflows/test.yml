@@ -38,6 +38,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      # `dependencies` だけを lockfile から検査する(npm ci は不要)。ビルド用の依存と、
-      # sw.js に入る workbox は対象外で、audit.yml が週次で検査する
+      # 配信される依存だけを lockfile から検査する(npm ci は不要)。ビルド用の依存は
+      # audit.yml が週次で検査する
       - run: npm audit --omit=dev --audit-level=low
+      # 次の 4 つは開発依存だが、sw.js に入って配信されるため、名前を指定して検査する
+      - if: ${{ !cancelled() }}
+        run: |
+          npm audit --json | jq -e '[.vulnerabilities | keys[] | select(IN(
+            "workbox-core", "workbox-precaching", "workbox-routing", "workbox-strategies"
+          ))] == []'
