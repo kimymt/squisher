@@ -32,6 +32,8 @@ npm run e2e        # 本番ビルド後にE2E（dev server を自動起動 or �
 - `test/share.test.ts` — `isShareSupported`、`shareFiles`（unsupported / canShare false / shared(files only) / AbortError→cancelled / その他→failed）、`downloadFile`
 - `test/presets.test.ts` — プリセットの順序・各値の不変条件
 - `test/result.test.ts` — `ok` / `err`
+- `test/headers.test.ts` — `public/_headers` の CSP とほかのセキュリティヘッダーを固定値と照合、`no-transform` が HTML だけに付くこと
+- `test/pages-headers.test.ts` — `parseHeaders`、`refreshShellOnHeaderChange`（ヘッダーか内容が変わると `index.html` の版だけが変わる、対象がなければビルド失敗）
 - `test/Header.test.tsx` / `test/FileRow.test.tsx` / `test/SaveBar.test.tsx` / `test/InstallBanner.test.tsx` — 各コンポーネント
 - `test/app-preset.regression-1.test.ts` — 回帰: プリセット変更で全ファイル再圧縮（`/qa` ISSUE-001）
 - `e2e/squisher.spec.ts` — golden path、複数ファイル、拡張子ヒューリスティック、プリセット再圧縮、行内フォーマットトグル、サイズ増スキップ、共有キャンセル→再共有、InstallBanner（各 spec でコンソール/ページエラー 0 をアサート）
@@ -46,4 +48,6 @@ npm run e2e        # 本番ビルド後にE2E（dev server を自動起動 or �
 - テストにシークレット・API キーを import しない。
 - `expect(x).toBeDefined()` で済ませない。コードが**何をするか**をアサートする。
 
-セキュリティ回帰: `test/image-input.test.ts` はデコード前の制限、`e2e/security.spec.ts` は本番ビルドのCSP・オフライン起動・巨大画像の拒否を確認します。push / PR のCI(`test.yml`)は、配信される依存だけを `npm audit --omit=dev --audit-level=low` で検査します。開発依存を含む全依存は、週次の `audit.yml` が `main` で検査します(Actions 画面から手動実行もできます)。
+セキュリティ回帰: `test/image-input.test.ts` はデコード前の制限、`test/headers.test.ts` はヘッダーの値、`e2e/security.spec.ts` は本番ビルドのCSP・オフライン起動・巨大画像の拒否と、ヘッダーだけの変更が導入済みの端末に届くことを確認します。ヘッダーを意図して変えるときは、`test/headers.test.ts` の値も同じPRで更新してください。
+
+push / PR のCI(`test.yml`)には2つのジョブがあります。`test` は `main` へのマージの必須条件です。`audit` は `dependencies` だけを `npm audit --omit=dev --audit-level=low` で検査し、失敗してもマージは止まりません。開発依存と、`sw.js` に入る workbox を含む全依存は、週次の `audit.yml` が `main` で検査します(Actions 画面から手動実行もできます)。
