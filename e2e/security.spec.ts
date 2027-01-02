@@ -111,3 +111,11 @@ test('a headers-only release reaches a client that already has the service worke
   }, controller), {timeout: 15_000}).toBe(true);
   expect(await relaunch()).toEqual({fromServiceWorker: true, csp: next.headers['/*']['Content-Security-Policy']});
 });
+
+test('the audit job names every workbox module that ships in the service worker', () => {
+  const worker = [...release.assets].filter(([url]) => /^\/(workbox-.*|sw)\.js$/.test(url)).map(([, body]) => body.toString()).join('\n');
+  const shipped = [...new Set([...worker.matchAll(/workbox:([a-z-]+):/g)].map(match => `"workbox-${match[1]}"`))];
+  expect(shipped).toContain('"workbox-precaching"');
+  const workflow = readFileSync('.github/workflows/test.yml', 'utf8');
+  expect(shipped.filter(name => !workflow.includes(name))).toEqual([]);
+});
