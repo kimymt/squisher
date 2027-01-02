@@ -60,8 +60,10 @@ export default defineConfig({
       },
     }),
   ],
+  // Localhost only. Every device on the network could otherwise read the files in
+  // this directory, and dev server vulnerabilities (e.g. CVE-2026-140097) need
+  // exactly that exposure. To test on an iPhone, run `npm run dev -- --host`.
   server: {
-    host: true,
     port: 5173,
   },
 });
